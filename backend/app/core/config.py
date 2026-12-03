@@ -37,6 +37,17 @@ class Settings(BaseSettings):
     db_pool_size: int = 5
     db_max_overflow: int = 10
 
+    vector_search_top_k: int = 20
+    keyword_search_top_k: int = 20
+    retrieval_top_k: int = 5
+
+    rrf_k: int = 60
+
+    vector_search_weight: float = 1.0
+    keyword_search_weight: float = 1.0
+
+    max_query_length: int = 2000
+
     model_config = SettingsConfigDict(
         env_file=ROOT_DIR / ".env",
         extra="ignore",
