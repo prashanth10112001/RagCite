@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import settings
 from app.db.session import engine, AsyncSessionLocal
+from app.api import auth, workspaces
 
 
 @asynccontextmanager
@@ -20,6 +21,9 @@ app = FastAPI(
     debug=settings.debug,
     lifespan=lifespan,
 )
+
+app.include_router(auth.router, prefix="/api")
+app.include_router(workspaces.router, prefix="/api")
 
 
 @app.get("/health", tags=["Health"])
