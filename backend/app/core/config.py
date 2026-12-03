@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     groq_api_key: str = ""
 
+    embedding_dimension: int = 768
+    db_pool_size: int = 5
+    db_max_overflow: int = 10
+
     model_config = SettingsConfigDict(
         env_file=ROOT_DIR / ".env",
         extra="ignore",
