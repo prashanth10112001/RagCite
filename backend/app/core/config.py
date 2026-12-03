@@ -17,8 +17,21 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 60
 
-    gemini_api_key: str = ""
     groq_api_key: str = ""
+    gemini_api_key: str = ""
+
+    embedding_model: str = "BAAI/bge-base-en-v1.5"
+
+    max_file_size_mb: int = 10
+    max_extracted_chars: int = 1_000_000
+    max_chunks_per_document: int = 2000
+
+    chunk_size: int = 800
+    chunk_overlap: int = 100
+
+    embedding_batch_size: int = 16
+    embedding_threads: int = 2
+    embedding_cache_dir: str = "backend/.model_cache"
 
     embedding_dimension: int = 768
     db_pool_size: int = 5
@@ -28,6 +41,10 @@ class Settings(BaseSettings):
         env_file=ROOT_DIR / ".env",
         extra="ignore",
     )
+
+    @property
+    def embedding_cache_path(self) -> Path:
+        return (ROOT_DIR / self.embedding_cache_dir).resolve()
 
 
 @lru_cache

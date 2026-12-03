@@ -8,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decode_access_token
 from app.db.session import AsyncSessionLocal, get_db
-from app.models import User, Workspace
-from app.repositories import users, workspaces
+from app.models import User, Workspace, Document
+from app.repositories import users, workspaces, documents
 
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -69,4 +69,31 @@ async def require_owned_workspace(
 OwnedWorkspace = Annotated[
     Workspace,
     Depends(require_owned_workspace),
+]
+
+
+async def require_owned_document(
+    document_id: UUID,
+    current_user: CurrentUser,
+    session: DBSession,
+) -> Document:
+
+    document = await documents.get_owned_document(
+        session,
+        document_id,
+        current_user.id,
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found",
+        )
+
+    return document
+
+
+OwnedDocument = Annotated[
+    Document,
+    Depends(require_owned_document),
 ]
