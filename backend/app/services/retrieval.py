@@ -76,6 +76,15 @@ async def retrieve(
         2,
     )
 
+    top_vector_similarity = max(
+        (
+            result.vector_score
+            for result in semantic_results
+            if result.vector_score is not None
+        ),
+        default=None,
+    )
+
     logger.info(
         "retrieval_completed workspace_id=%s mode=%s "
         "semantic_candidates=%s keyword_candidates=%s "
@@ -93,5 +102,6 @@ async def retrieve(
         mode=mode,
         result_count=len(results),
         duration_ms=duration_ms,
+        top_vector_similarity=top_vector_similarity,
         results=results,
     )

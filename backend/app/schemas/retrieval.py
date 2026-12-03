@@ -59,4 +59,6 @@ class SearchResponse(BaseModel):
     result_count: int
     duration_ms: float
 
+    top_vector_similarity: float | None = None
+
     results: list[SearchResult]

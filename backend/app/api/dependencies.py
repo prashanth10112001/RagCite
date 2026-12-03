@@ -8,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decode_access_token
 from app.db.session import AsyncSessionLocal, get_db
-from app.models import User, Workspace, Document
-from app.repositories import users, workspaces, documents
+from app.models import User, Workspace, Document, Conversation
+from app.repositories import users, workspaces, documents, conversations
 
 from app.services.llm.manager import LLMManager
 
@@ -108,4 +108,31 @@ def get_llm_manager(request: Request) -> LLMManager:
 LLMManagerDep = Annotated[
     LLMManager,
     Depends(get_llm_manager),
+]
+
+
+async def require_owned_conversation(
+    conversation_id: UUID,
+    current_user: CurrentUser,
+    session: DBSession,
+) -> Conversation:
+
+    conversation = await conversations.get_owned_conversation(
+        session,
+        conversation_id,
+        current_user.id,
+    )
+
+    if conversation is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Conversation not found",
+        )
+
+    return conversation
+
+
+OwnedConversation = Annotated[
+    Conversation,
+    Depends(require_owned_conversation),
 ]

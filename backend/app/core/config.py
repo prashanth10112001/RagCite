@@ -66,6 +66,18 @@ class Settings(BaseSettings):
     llm_max_retries: int = 1
     llm_retry_delay_seconds: float = 2
 
+    # RAG configuration
+    rag_min_similarity: float = 0.50
+    rag_max_context_chars: int = 12000
+
+    rag_history_max_messages: int = 6
+    rag_history_max_chars: int = 6000
+
+    rag_query_rewrite_enabled: bool = True
+    rag_query_rewrite_timeout_seconds: float = 15
+
+    rag_max_generation_seconds: float = 120
+
     model_config = SettingsConfigDict(
         env_file=ROOT_DIR / ".env",
         extra="ignore",
