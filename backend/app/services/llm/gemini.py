@@ -8,6 +8,8 @@ from app.core.config import settings
 from app.services.llm.base import (
     GenerationRequest,
     LLMProvider,
+    ProviderChunk,
+    TokenUsage,
 )
 from app.services.llm.exceptions import LLMError
 
@@ -25,7 +27,7 @@ class GeminiProvider(LLMProvider):
     async def stream(
         self,
         request: GenerationRequest,
-    ) -> AsyncIterator[str]:
+    ) -> AsyncIterator[ProviderChunk]:
 
         contents = [
             types.Content(
@@ -59,25 +61,71 @@ class GeminiProvider(LLMProvider):
                             fallback_allowed=False,
                         )
 
+                finish_reason = None
+
                 for candidate in chunk.candidates or []:
                     reason = candidate.finish_reason
 
-                    if reason and reason.value in {
-                        "SAFETY",
-                        "RECITATION",
-                        "BLOCKLIST",
-                        "PROHIBITED_CONTENT",
-                        "SPII",
-                    }:
-                        raise LLMError(
-                            provider=self.name,
-                            message="Generation blocked",
-                            fallback_allowed=False,
+                    if reason:
+                        reason_value = getattr(
+                            reason,
+                            "value",
+                            str(reason),
                         )
 
-                if chunk.text:
-                    yield chunk.text
+                        if reason_value in {
+                            "SAFETY",
+                            "RECITATION",
+                            "BLOCKLIST",
+                            "PROHIBITED_CONTENT",
+                            "SPII",
+                            "IMAGE_SAFETY",
+                        }:
+                            raise LLMError(
+                                provider=self.name,
+                                message="Generation blocked",
+                                fallback_allowed=False,
+                            )
 
+                        if reason_value != "FINISH_REASON_UNSPECIFIED":
+                            finish_reason = reason_value
+
+                usage = None
+
+                if chunk.usage_metadata:
+                    metadata = chunk.usage_metadata
+
+                    usage = TokenUsage(
+                        prompt_tokens=getattr(
+                            metadata,
+                            "prompt_token_count",
+                            None,
+                        ),
+                        completion_tokens=getattr(
+                            metadata,
+                            "candidates_token_count",
+                            None,
+                        ),
+                        total_tokens=getattr(
+                            metadata,
+                            "total_token_count",
+                            None,
+                        ),
+                        reasoning_tokens=getattr(
+                            metadata,
+                            "thoughts_token_count",
+                            None,
+                        ),
+                    )
+
+                text = chunk.text or ""
+
+                if text or usage or finish_reason:
+                    yield ProviderChunk(
+                        text=text,
+                        usage=usage,
+                        finish_reason=finish_reason,
+                    )
         except errors.APIError as exc:
             code = exc.code
 

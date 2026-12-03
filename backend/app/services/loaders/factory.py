@@ -1,10 +1,9 @@
 from app.services.loaders.base import BaseLoader
-from app.services.loaders.pdf import PDFLoader
-from app.services.loaders.docx import DOCXLoader
-from app.services.loaders.text import TextLoader
-from app.services.loaders.markdown import MarkdownLoader
 from app.services.loaders.csv import CSVLoader
-
+from app.services.loaders.docx import DOCXLoader
+from app.services.loaders.markdown import MarkdownLoader
+from app.services.loaders.pdf import PDFLoader
+from app.services.loaders.text import TextLoader
 
 LOADERS = {
     ".pdf": PDFLoader,

@@ -1,19 +1,21 @@
 import logging
 from time import perf_counter
 from uuid import UUID
+import asyncio
 
-from sqlalchemy import update
+from anyio import CancelScope
+from sqlalchemy import select, update
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.models import Document
 from app.models.enums import DocumentStatus
-from app.repositories import chunks, documents
+from app.repositories import chunks
 from app.services.chunking import create_chunks
 from app.services.embeddings import embed_documents
 from app.services.loaders.factory import get_loader
-
+from app.core.concurrency import ConcurrencyLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +40,59 @@ def extract_and_chunk(extension: str, content: bytes):
     return result
 
 
+async def ingest_with_capacity(
+    document_id: UUID,
+    extension: str,
+    content: bytes,
+    limiter: ConcurrencyLimiter,
+) -> None:
+
+    try:
+        await ingest_document(
+            document_id,
+            extension,
+            content,
+        )
+
+    finally:
+        with CancelScope(shield=True):
+            await limiter.release()
+
+
+async def mark_ingestion_failed(
+    document_id: UUID,
+    reason: str,
+) -> None:
+
+    try:
+        async with AsyncSessionLocal.begin() as session:
+            stmt = (
+                update(Document)
+                .where(
+                    Document.id == document_id,
+                    Document.status.in_(
+                        [
+                            DocumentStatus.QUEUED,
+                            DocumentStatus.PROCESSING,
+                        ]
+                    ),
+                )
+                .values(
+                    status=DocumentStatus.FAILED,
+                    error_reason=reason,
+                )
+            )
+
+            await session.execute(stmt)
+
+    except Exception as exc:
+        logger.error(
+            "ingestion_failure_persistence_failed document_id=%s error_type=%s",
+            document_id,
+            type(exc).__name__,
+        )
+
+
 async def ingest_document(
     document_id: UUID,
     extension: str,
@@ -47,7 +102,6 @@ async def ingest_document(
     started = perf_counter()
 
     try:
-        # Claim the queued job atomically.
         async with AsyncSessionLocal.begin() as session:
             stmt = (
                 update(Document)
@@ -67,24 +121,20 @@ async def ingest_document(
         if claimed_id is None:
             return
 
-        # CPU-bound parsing runs outside the event loop.
         document_chunks = await run_in_threadpool(
             extract_and_chunk,
             extension,
             content,
         )
 
-        # External API calls happen outside DB transactions.
         embeddings = await embed_documents([chunk.content for chunk in document_chunks])
 
-        # Persist all chunks atomically.
         async with AsyncSessionLocal.begin() as session:
-            document = await documents.get_document(
-                session,
-                document_id,
-            )
+            stmt = select(Document).where(Document.id == document_id).with_for_update()
 
-            if document is None:
+            document = await session.scalar(stmt)
+
+            if document is None or document.status != DocumentStatus.PROCESSING:
                 return
 
             await chunks.replace_document_chunks(
@@ -95,7 +145,9 @@ async def ingest_document(
             )
 
             document.status = DocumentStatus.READY
+
             document.chunk_count = len(document_chunks)
+
             document.error_reason = None
 
         logger.info(
@@ -105,23 +157,23 @@ async def ingest_document(
             round((perf_counter() - started) * 1000),
         )
 
+    except asyncio.CancelledError:
+        with CancelScope(shield=True):
+            await mark_ingestion_failed(
+                document_id,
+                "Document processing interrupted",
+            )
+
+        raise
+
     except Exception as exc:
-        logger.exception(
+        logger.error(
             "ingestion_failed document_id=%s error_type=%s",
             document_id,
             type(exc).__name__,
         )
 
-        async with AsyncSessionLocal.begin() as session:
-            document = await documents.get_document(
-                session,
-                document_id,
-            )
-
-            if document is not None:
-                document.status = DocumentStatus.FAILED
-
-                document.error_reason = (
-                    "Document processing failed. "
-                    "Check file contents and embedding model."
-                )
+        await mark_ingestion_failed(
+            document_id,
+            ("Document processing failed. Check file contents and embedding model."),
+        )

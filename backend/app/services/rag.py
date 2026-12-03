@@ -15,7 +15,7 @@ from app.models.enums import (
     MessageRole,
     MessageStatus,
 )
-from app.repositories import conversations
+from app.repositories import conversations, workspaces
 from app.schemas.chat import (
     ChatRequest,
     Citation,
@@ -30,9 +30,11 @@ from app.services.prompts import (
     build_rewrite_request,
     build_sources,
 )
+from app.services.guardrails import detect_prompt_injection
 from app.services.retrieval import retrieve
 from app.utils.sse import sse_event
-
+from anyio import CancelScope
+from dataclasses import asdict
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +122,16 @@ async def prepare_chat(
 ) -> PreparedChat:
 
     async with AsyncSessionLocal.begin() as session:
+        locked_workspace = await workspaces.lock_workspace(
+            session,
+            workspace_id,
+        )
+
+        if locked_workspace is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Workspace not found",
+            )
         if data.conversation_id is None:
             conversation = await conversations.create_conversation(
                 session=session,
@@ -266,6 +278,7 @@ async def persist_failed_answer(
     model: str | None,
     fallback_used: bool,
     metrics: dict,
+    status: MessageStatus = MessageStatus.FAILED,
 ) -> None:
 
     try:
@@ -273,7 +286,7 @@ async def persist_failed_answer(
             await conversations.finalize_message(
                 session=session,
                 message_id=prepared.assistant_message_id,
-                status=MessageStatus.FAILED,
+                status=status,
                 content="",
                 sources=[],
                 provider=provider,
@@ -302,6 +315,8 @@ async def stream_chat(
     manager: LLMManager,
 ) -> AsyncIterator[str]:
 
+    finalized = False
+
     started = perf_counter()
 
     provider = None
@@ -328,6 +343,10 @@ async def stream_chat(
         "citation_valid": None,
         "invalid_citations": [],
         "refused": False,
+        "question_injection_flags": [],
+        "source_injection_count": 0,
+        "token_usage": None,
+        "finish_reason": None,
     }
 
     try:
@@ -339,6 +358,16 @@ async def stream_chat(
             assistant_message_id=str(prepared.assistant_message_id),
             status=MessageStatus.PENDING.value,
         )
+
+        if settings.prompt_injection_detection_enabled:
+            metrics["question_injection_flags"] = detect_prompt_injection(question)
+
+            if metrics["question_injection_flags"]:
+                logger.warning(
+                    "prompt_injection_suspected conversation_id=%s flags=%s",
+                    prepared.conversation_id,
+                    metrics["question_injection_flags"],
+                )
 
         # 2. Rewrite follow-up questions.
         rewrite_started = perf_counter()
@@ -369,6 +398,18 @@ async def stream_chat(
 
         # 4. Build bounded document context.
         sources = build_sources(retrieval.results)
+
+        if settings.prompt_injection_detection_enabled:
+            metrics["source_injection_count"] = sum(
+                bool(detect_prompt_injection(source.content)) for source in sources
+            )
+
+            if metrics["source_injection_count"]:
+                logger.warning(
+                    "source_injection_suspected conversation_id=%s source_count=%s",
+                    prepared.conversation_id,
+                    metrics["source_injection_count"],
+                )
 
         metrics["context_chunks"] = len(sources)
 
@@ -440,6 +481,18 @@ async def stream_chat(
 
                     fallback_used = provider != settings.llm_primary_provider
 
+                    if chunk.usage is not None:
+                        metrics["token_usage"] = asdict(chunk.usage)
+
+                    if chunk.finish_reason:
+                        metrics["finish_reason"] = chunk.finish_reason
+
+                    if not chunk.text:
+                        continue
+
+                    if metrics["ttft_ms"] is None:
+                        metrics["ttft_ms"] = elapsed_ms(started)
+
                     answer_parts.append(chunk.text)
 
                     yield sse_event(
@@ -477,6 +530,8 @@ async def stream_chat(
             fallback_used=fallback_used,
             metrics=metrics,
         )
+
+        finalized = True
 
         # 10. Correct provisional streamed text.
         if validation.answer != raw_answer:
@@ -531,21 +586,29 @@ async def stream_chat(
             prepared.assistant_message_id,
         )
 
-        # Best-effort cancellation cleanup.
-        await asyncio.shield(
-            persist_failed_answer(
+        if not finalized:
+            with CancelScope(shield=True):
+                await persist_failed_answer(
+                    prepared=prepared,
+                    provider=provider,
+                    model=model,
+                    fallback_used=fallback_used,
+                    metrics=metrics,
+                    status=MessageStatus.CANCELLED,
+                )
+
+        raise
+    except Exception as exc:
+        metrics["total_ms"] = elapsed_ms(started)
+
+        if not finalized:
+            await persist_failed_answer(
                 prepared=prepared,
                 provider=provider,
                 model=model,
                 fallback_used=fallback_used,
                 metrics=metrics,
             )
-        )
-
-        raise
-
-    except Exception as exc:
-        metrics["total_ms"] = elapsed_ms(started)
 
         if generation_started is not None:
             metrics["generation_ms"] = elapsed_ms(generation_started)

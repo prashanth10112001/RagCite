@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Response, status, HTTPException
 
 from app.api.dependencies import (
     CurrentUser,
@@ -10,7 +10,6 @@ from app.schemas.workspace import (
     WorkspaceCreate,
     WorkspaceResponse,
 )
-
 
 router = APIRouter(
     prefix="/workspaces",
@@ -65,7 +64,32 @@ async def delete_workspace(
     workspace: OwnedWorkspace,
     session: DBSession,
 ):
-    await workspaces.delete_workspace(session, workspace)
+
+    locked_workspace = await workspaces.lock_workspace(
+        session,
+        workspace.id,
+    )
+
+    if locked_workspace is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Workspace not found",
+        )
+
+    if await workspaces.has_active_jobs(
+        session,
+        locked_workspace.id,
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=("Workspace has active document processing or answer generation"),
+        )
+
+    await workspaces.delete_workspace(
+        session,
+        locked_workspace,
+    )
+
     await session.commit()
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)

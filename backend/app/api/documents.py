@@ -4,27 +4,25 @@ from fastapi import (
     APIRouter,
     BackgroundTasks,
     File,
-    UploadFile,
-    Response,
     HTTPException,
+    Response,
+    UploadFile,
     status,
+    Depends,
+    Request,
 )
+from anyio import CancelScope
 from sqlalchemy.exc import IntegrityError
 
-from app.api.dependencies import (
-    DBSession,
-    OwnedWorkspace,
-    OwnedDocument,
-)
+from app.api.dependencies import DBSession, OwnedDocument, OwnedWorkspace, limit_upload
 from app.models.enums import DocumentStatus
-from app.repositories import documents
+from app.repositories import documents, workspaces
 from app.schemas.document import (
     DocumentResponse,
     DocumentUploadResponse,
 )
 from app.services.file_validation import validate_upload
-from app.services.ingestion import ingest_document
-
+from app.services.ingestion import ingest_document, ingest_with_capacity
 
 router = APIRouter(tags=["Documents"])
 
@@ -33,54 +31,57 @@ router = APIRouter(tags=["Documents"])
     "/workspaces/{workspace_id}/documents",
     response_model=DocumentUploadResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(limit_upload)],
 )
 async def upload_document(
     workspace: OwnedWorkspace,
     session: DBSession,
     background_tasks: BackgroundTasks,
     file: Annotated[UploadFile, File()],
+    request: Request,
 ):
+
     workspace_id = workspace.id
 
-    # Close the transaction opened by the ownership check.
     await session.commit()
 
-    try:
-        filename, extension, content, file_hash = await validate_upload(file)
-    finally:
+    limiter = request.app.state.ingestion_limiter
+
+    if not await limiter.try_acquire():
         await file.close()
 
-    existing = await documents.get_document_by_hash(
-        session,
-        workspace_id,
-        file_hash,
-    )
-
-    if existing is not None:
-        return DocumentUploadResponse(
-            document_id=existing.id,
-            filename=existing.filename,
-            status=existing.status,
-            duplicate=True,
+        raise HTTPException(
+            status_code=503,
+            detail=("Document processing is busy. Please try again later."),
+            headers={
+                "Retry-After": "30",
+            },
         )
+
+    handed_off = False
 
     try:
-        document = await documents.create_document(
-            session=session,
-            workspace_id=workspace_id,
-            filename=filename,
-            file_type=extension.lstrip("."),
-            file_hash=file_hash,
-            file_size=len(content),
+        try:
+            (
+                filename,
+                extension,
+                content,
+                file_hash,
+            ) = await validate_upload(file)
+
+        finally:
+            await file.close()
+
+        locked_workspace = await workspaces.lock_workspace(
+            session,
+            workspace_id,
         )
 
-        await session.commit()
-
-    except IntegrityError as exc:
-        await session.rollback()
-
-        if getattr(exc.orig, "sqlstate", None) != "23505":
-            raise
+        if locked_workspace is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Workspace not found",
+            )
 
         existing = await documents.get_document_by_hash(
             session,
@@ -88,28 +89,81 @@ async def upload_document(
             file_hash,
         )
 
-        if existing is None:
-            raise
+        if existing is not None:
+            response = DocumentUploadResponse(
+                document_id=existing.id,
+                filename=existing.filename,
+                status=existing.status,
+                duplicate=True,
+            )
 
-        return DocumentUploadResponse(
-            document_id=existing.id,
-            filename=existing.filename,
-            status=existing.status,
-            duplicate=True,
+            await session.commit()
+
+            return response
+
+        try:
+            document = await documents.create_document(
+                session=session,
+                workspace_id=workspace_id,
+                filename=filename,
+                file_type=extension.lstrip("."),
+                file_hash=file_hash,
+                file_size=len(content),
+            )
+
+            await session.commit()
+
+        except IntegrityError as exc:
+            await session.rollback()
+
+            if (
+                getattr(
+                    exc.orig,
+                    "sqlstate",
+                    None,
+                )
+                != "23505"
+            ):
+                raise
+
+            existing = await documents.get_document_by_hash(
+                session,
+                workspace_id,
+                file_hash,
+            )
+
+            if existing is None:
+                raise
+
+            return DocumentUploadResponse(
+                document_id=existing.id,
+                filename=existing.filename,
+                status=existing.status,
+                duplicate=True,
+            )
+
+        response = DocumentUploadResponse(
+            document_id=document.id,
+            filename=document.filename,
+            status=document.status,
         )
 
-    background_tasks.add_task(
-        ingest_document,
-        document.id,
-        extension,
-        content,
-    )
+        background_tasks.add_task(
+            ingest_with_capacity,
+            document.id,
+            extension,
+            content,
+            limiter,
+        )
 
-    return DocumentUploadResponse(
-        document_id=document.id,
-        filename=document.filename,
-        status=document.status,
-    )
+        handed_off = True
+
+        return response
+
+    finally:
+        if not handed_off:
+            with CancelScope(shield=True):
+                await limiter.release()
 
 
 @router.get(

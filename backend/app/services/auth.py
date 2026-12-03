@@ -4,14 +4,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.core.security import (
+    create_access_token,
     hash_password,
     verify_password,
-    create_access_token,
 )
 from app.models import User
 from app.repositories import users
 from app.schemas.auth import UserRegister
-
 
 DUMMY_PASSWORD_HASH = hash_password("ragcite-dummy-password")
 

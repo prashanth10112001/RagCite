@@ -6,6 +6,8 @@ from app.services.llm.base import (
     ChatMessage,
     GenerationRequest,
     LLMProvider,
+    ProviderChunk,
+    TokenUsage,
 )
 from app.services.llm.exceptions import (
     LLMError,
@@ -179,3 +181,84 @@ def test_stream_preserves_provider_metadata():
     assert chunks[0].provider == "groq"
     assert chunks[0].model == "test-model"
     assert chunks[0].text == "First"
+
+
+def test_token_usage_metadata():
+
+    usage = TokenUsage(
+        prompt_tokens=100,
+        completion_tokens=20,
+        total_tokens=120,
+    )
+
+    provider = FakeProvider(
+        "gemini",
+        [
+            ProviderChunk(text="Hello"),
+            ProviderChunk(
+                usage=usage,
+                finish_reason="STOP",
+            ),
+        ],
+    )
+
+    manager = LLMManager([provider])
+
+    async def collect():
+
+        return [chunk async for chunk in manager.stream(make_request())]
+
+    chunks = asyncio.run(collect())
+
+    assert chunks[0].text == "Hello"
+    assert chunks[-1].text == ""
+    assert chunks[-1].usage == usage
+    assert chunks[-1].finish_reason == "STOP"
+
+
+def test_truncated_generation_is_not_completed():
+
+    provider = FakeProvider(
+        "gemini",
+        [
+            ProviderChunk(text="Partial answer"),
+            ProviderChunk(finish_reason="MAX_TOKENS"),
+        ],
+    )
+
+    fallback = FakeProvider(
+        "groq",
+        ["Unexpected fallback"],
+    )
+
+    manager = LLMManager([provider, fallback])
+
+    with pytest.raises(LLMStreamInterruptedError):
+        asyncio.run(manager.generate(make_request()))
+
+    assert fallback.calls == 0
+
+
+def test_latest_usage_snapshot():
+
+    provider = FakeProvider(
+        "gemini",
+        [
+            ProviderChunk(text="Hello"),
+            ProviderChunk(usage=TokenUsage(total_tokens=100)),
+            ProviderChunk(
+                usage=TokenUsage(total_tokens=120),
+                finish_reason="STOP",
+            ),
+        ],
+    )
+
+    manager = LLMManager([provider])
+
+    async def collect():
+
+        return [chunk async for chunk in manager.stream(make_request())]
+
+    chunks = asyncio.run(collect())
+
+    assert chunks[-1].usage.total_tokens == 120

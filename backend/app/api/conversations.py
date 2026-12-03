@@ -17,7 +17,6 @@ from app.schemas.chat import (
     MessageResponse,
 )
 
-
 router = APIRouter(
     tags=["Conversations"],
 )

@@ -19,10 +19,28 @@ class GenerationRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class TokenUsage:
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_tokens: int | None = None
+    reasoning_tokens: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderChunk:
+    text: str = ""
+    usage: TokenUsage | None = None
+    finish_reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class GenerationChunk:
     text: str
     provider: str
     model: str
+
+    usage: TokenUsage | None = None
+    finish_reason: str | None = None
 
 
 class LLMProvider(ABC):
@@ -33,9 +51,11 @@ class LLMProvider(ABC):
     def stream(
         self,
         request: GenerationRequest,
-    ) -> AsyncIterator[str]:
+    ) -> AsyncIterator[str | ProviderChunk]:
+
         raise NotImplementedError
 
     @abstractmethod
     async def close(self) -> None:
+
         raise NotImplementedError

@@ -3,14 +3,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 
-from app.api.dependencies import DBSession, CurrentUser
+from app.api.dependencies import CurrentUser, DBSession, limit_auth
 from app.schemas.auth import (
+    TokenResponse,
     UserRegister,
     UserResponse,
-    TokenResponse,
 )
 from app.services import auth as auth_service
-
 
 router = APIRouter(
     prefix="/auth",
@@ -22,6 +21,7 @@ router = APIRouter(
     "/register",
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_auth)],
 )
 async def register(
     data: UserRegister,
@@ -30,7 +30,11 @@ async def register(
     return await auth_service.register_user(session, data)
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(limit_auth)],
+)
 async def login(
     form: Annotated[OAuth2PasswordRequestForm, Depends()],
     session: DBSession,

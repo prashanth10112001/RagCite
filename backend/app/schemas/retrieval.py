@@ -5,7 +5,6 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.core.config import settings
 
-
 SearchMode = Literal["semantic", "keyword", "hybrid"]
 
 

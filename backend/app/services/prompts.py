@@ -8,7 +8,6 @@ from app.services.llm.base import (
     GenerationRequest,
 )
 
-
 PROMPT_VERSION = "rag_v1"
 
 REFUSAL_MESSAGE = (

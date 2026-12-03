@@ -9,13 +9,14 @@ from app.services.llm.base import (
     GenerationChunk,
     GenerationRequest,
     LLMProvider,
+    ProviderChunk,
+    TokenUsage,
 )
 from app.services.llm.exceptions import (
     LLMError,
     LLMStreamInterruptedError,
     LLMUnavailableError,
 )
-
 
 logger = logging.getLogger(__name__)
 
@@ -38,18 +39,27 @@ class LLMManager:
         for provider in self.providers:
             for attempt in range(settings.llm_max_retries + 1):
                 emitted = False
+                usage: TokenUsage | None = None
+                finish_reason = None
+
+                first_token_deadline = (
+                    perf_counter() + settings.llm_first_token_timeout_seconds
+                )
 
                 try:
                     async with aclosing(provider.stream(request)) as stream:
                         while True:
-                            timeout = (
-                                settings.llm_stream_idle_timeout_seconds
-                                if emitted
-                                else settings.llm_first_token_timeout_seconds
-                            )
+                            if emitted:
+                                timeout = settings.llm_stream_idle_timeout_seconds
+
+                            else:
+                                timeout = first_token_deadline - perf_counter()
+
+                                if timeout <= 0:
+                                    raise TimeoutError("First token timeout")
 
                             try:
-                                text = await asyncio.wait_for(
+                                item = await asyncio.wait_for(
                                     anext(stream),
                                     timeout=timeout,
                                 )
@@ -57,7 +67,35 @@ class LLMManager:
                             except StopAsyncIteration:
                                 break
 
-                            if not text:
+                            # Preserve compatibility with
+                            # existing string-based providers.
+                            if isinstance(item, str):
+                                item = ProviderChunk(text=item)
+
+                            if item.usage is not None:
+                                usage = item.usage
+
+                            if item.finish_reason:
+                                finish_reason = item.finish_reason
+
+                            if finish_reason in {
+                                "MAX_TOKENS",
+                                "length",
+                            }:
+                                raise LLMError(
+                                    provider=provider.name,
+                                    message="Generation truncated",
+                                    fallback_allowed=False,
+                                )
+
+                            if finish_reason and finish_reason not in {"STOP", "stop"}:
+                                raise LLMError(
+                                    provider=provider.name,
+                                    message="Unexpected generation finish reason",
+                                    fallback_allowed=False,
+                                )
+
+                            if not item.text:
                                 continue
 
                             if not emitted:
@@ -72,7 +110,7 @@ class LLMManager:
                                 )
 
                             yield GenerationChunk(
-                                text=text,
+                                text=item.text,
                                 provider=provider.name,
                                 model=provider.model,
                             )
@@ -82,6 +120,15 @@ class LLMManager:
                             provider=provider.name,
                             message="Provider returned empty response",
                             retryable=True,
+                        )
+
+                    if usage is not None or finish_reason:
+                        yield GenerationChunk(
+                            text="",
+                            provider=provider.name,
+                            model=provider.model,
+                            usage=usage,
+                            finish_reason=finish_reason,
                         )
 
                     logger.info(
@@ -118,7 +165,8 @@ class LLMManager:
 
                     logger.warning(
                         "llm_attempt_failed provider=%s "
-                        "attempt=%s status_code=%s error_type=%s",
+                        "attempt=%s status_code=%s "
+                        "error_type=%s",
                         provider.name,
                         attempt + 1,
                         status_code,
@@ -128,7 +176,6 @@ class LLMManager:
                     if not fallback_allowed:
                         raise
 
-                    # Avoid waiting through repeated quota errors.
                     if status_code == 429:
                         break
 
@@ -155,8 +202,10 @@ class LLMManager:
 
         parts = []
 
-        async for chunk in self.stream(request):
-            parts.append(chunk.text)
+        async with aclosing(self.stream(request)) as stream:
+            async for chunk in stream:
+                if chunk.text:
+                    parts.append(chunk.text)
 
         return "".join(parts)
 

@@ -1,7 +1,8 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.api.dependencies import (
     DBSession,
+    limit_search,
     OwnedWorkspace,
 )
 from app.schemas.retrieval import (
@@ -17,6 +18,7 @@ router = APIRouter(tags=["Search"])
 @router.post(
     "/workspaces/{workspace_id}/search",
     response_model=SearchResponse,
+    dependencies=[Depends(limit_search)],
 )
 async def search_workspace(
     data: SearchRequest,

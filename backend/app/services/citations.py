@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from app.schemas.chat import Citation
 from app.services.prompts import REFUSAL_MESSAGE
 
-
 CITATION_PATTERN = re.compile(r"\[(\d{1,6})\]")
 
 

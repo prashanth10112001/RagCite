@@ -2,17 +2,17 @@ from typing import Annotated
 from uuid import UUID
 
 import jwt
-from fastapi import Depends, HTTPException, status, Request
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decode_access_token
 from app.db.session import AsyncSessionLocal, get_db
-from app.models import User, Workspace, Document, Conversation
-from app.repositories import users, workspaces, documents, conversations
-
+from app.models import Conversation, Document, User, Workspace
+from app.repositories import conversations, documents, users, workspaces
 from app.services.llm.manager import LLMManager
-
+from app.core.config import settings
+from app.core.rate_limit import RateLimitExceeded
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
@@ -136,3 +136,79 @@ OwnedConversation = Annotated[
     Conversation,
     Depends(require_owned_conversation),
 ]
+
+
+async def enforce_rate_limit(
+    request: Request,
+    key: str,
+    limit: int,
+) -> None:
+
+    if not settings.rate_limit_enabled:
+        return
+
+    limiter = request.app.state.rate_limiter
+
+    try:
+        await limiter.check(
+            key=key,
+            limit=limit,
+        )
+
+    except RateLimitExceeded as exc:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests. Please try again later.",
+            headers={
+                "Retry-After": str(exc.retry_after),
+            },
+        ) from exc
+
+
+async def limit_auth(
+    request: Request,
+) -> None:
+
+    client_ip = request.client.host if request.client else "unknown"
+
+    await enforce_rate_limit(
+        request,
+        key=f"auth:{client_ip}",
+        limit=settings.rate_limit_auth_per_minute,
+    )
+
+
+async def limit_chat(
+    request: Request,
+    current_user: CurrentUser,
+) -> None:
+
+    await enforce_rate_limit(
+        request,
+        key=f"chat:{current_user.id}",
+        limit=settings.rate_limit_chat_per_minute,
+    )
+
+
+async def limit_search(
+    request: Request,
+    current_user: CurrentUser,
+) -> None:
+
+    await enforce_rate_limit(
+        request,
+        key=f"search:{current_user.id}",
+        limit=settings.rate_limit_search_per_minute,
+    )
+
+
+async def limit_upload(
+    request: Request,
+    current_user: CurrentUser,
+) -> None:
+
+    await enforce_rate_limit(
+        request,
+        key=f"upload:{current_user.id}",
+        limit=settings.rate_limit_upload_per_minute,
+    )

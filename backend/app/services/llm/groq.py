@@ -10,6 +10,8 @@ from app.core.config import settings
 from app.services.llm.base import (
     GenerationRequest,
     LLMProvider,
+    ProviderChunk,
+    TokenUsage,
 )
 from app.services.llm.exceptions import LLMError
 
@@ -29,7 +31,7 @@ class GroqProvider(LLMProvider):
     async def stream(
         self,
         request: GenerationRequest,
-    ) -> AsyncIterator[str]:
+    ) -> AsyncIterator[ProviderChunk]:
 
         messages = [
             {
@@ -58,23 +60,80 @@ class GroqProvider(LLMProvider):
             )
 
             async for chunk in response:
-                if not chunk.choices:
-                    continue
+                usage = None
 
-                choice = chunk.choices[0]
+                raw_usage = getattr(
+                    chunk,
+                    "usage",
+                    None,
+                )
 
-                if choice.finish_reason == "content_filter":
-                    raise LLMError(
-                        provider=self.name,
-                        message="Generation blocked",
-                        fallback_allowed=False,
+                if raw_usage is None:
+                    groq_metadata = getattr(
+                        chunk,
+                        "x_groq",
+                        None,
                     )
 
-                text = choice.delta.content
+                    raw_usage = getattr(
+                        groq_metadata,
+                        "usage",
+                        None,
+                    )
 
-                if text:
-                    yield text
+                if raw_usage is not None:
+                    completion_details = getattr(
+                        raw_usage,
+                        "completion_tokens_details",
+                        None,
+                    )
 
+                    usage = TokenUsage(
+                        prompt_tokens=getattr(
+                            raw_usage,
+                            "prompt_tokens",
+                            None,
+                        ),
+                        completion_tokens=getattr(
+                            raw_usage,
+                            "completion_tokens",
+                            None,
+                        ),
+                        total_tokens=getattr(
+                            raw_usage,
+                            "total_tokens",
+                            None,
+                        ),
+                        reasoning_tokens=getattr(
+                            completion_details,
+                            "reasoning_tokens",
+                            None,
+                        ),
+                    )
+
+                text = ""
+                finish_reason = None
+
+                if chunk.choices:
+                    choice = chunk.choices[0]
+
+                    finish_reason = choice.finish_reason
+
+                    if finish_reason == "content_filter":
+                        raise LLMError(
+                            provider=self.name,
+                            message="Generation blocked",
+                            fallback_allowed=False,
+                        )
+
+                    text = choice.delta.content or ""
+
+                if text or usage or finish_reason:
+                    yield ProviderChunk(
+                        text=text,
+                        usage=usage,
+                        finish_reason=finish_reason,
+                    )
         except APIStatusError as exc:
             code = exc.status_code
 

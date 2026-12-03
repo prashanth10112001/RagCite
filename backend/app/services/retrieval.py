@@ -13,7 +13,6 @@ from app.schemas.retrieval import (
 from app.services.embeddings import embed_query
 from app.services.ranking import reciprocal_rank_fusion
 
-
 logger = logging.getLogger(__name__)
 
 

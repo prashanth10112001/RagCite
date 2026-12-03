@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import case, select
@@ -257,7 +257,7 @@ async def touch_conversation(
     )
 
     if conversation is not None:
-        conversation.updated_at = datetime.now(timezone.utc)
+        conversation.updated_at = datetime.now(UTC)
 
 
 async def delete_conversation(
