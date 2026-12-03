@@ -1,0 +1,7 @@
+RagCite is a hybrid RAG knowledge assistant.
+
+FastAPI handles backend requests.
+PostgreSQL stores documents and embeddings.
+SQLAlchemy manages database transactions.
+Gemini generates embeddings.
+Groq provides fallback answer generation.
