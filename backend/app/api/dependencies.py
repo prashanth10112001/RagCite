@@ -2,7 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, status, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +10,8 @@ from app.core.security import decode_access_token
 from app.db.session import AsyncSessionLocal, get_db
 from app.models import User, Workspace, Document
 from app.repositories import users, workspaces, documents
+
+from app.services.llm.manager import LLMManager
 
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -96,4 +98,14 @@ async def require_owned_document(
 OwnedDocument = Annotated[
     Document,
     Depends(require_owned_document),
+]
+
+
+def get_llm_manager(request: Request) -> LLMManager:
+    return request.app.state.llm_manager
+
+
+LLMManagerDep = Annotated[
+    LLMManager,
+    Depends(get_llm_manager),
 ]

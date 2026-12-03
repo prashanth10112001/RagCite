@@ -3,6 +3,8 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from typing import Literal
+
 ROOT_DIR = Path(__file__).resolve().parents[3]
 
 
@@ -47,6 +49,22 @@ class Settings(BaseSettings):
     keyword_search_weight: float = 1.0
 
     max_query_length: int = 2000
+
+    llm_primary_provider: Literal["gemini", "groq"] = "gemini"
+    llm_fallback_provider: Literal["gemini", "groq"] = "groq"
+    llm_fallback_enabled: bool = True
+
+    gemini_model: str = "gemini-3.5-flash-lite"
+    groq_model: str = "openai/gpt-oss-20b"
+
+    llm_temperature: float = 0.2
+    llm_max_output_tokens: int = 2048
+
+    llm_first_token_timeout_seconds: float = 25
+    llm_stream_idle_timeout_seconds: float = 30
+
+    llm_max_retries: int = 1
+    llm_retry_delay_seconds: float = 2
 
     model_config = SettingsConfigDict(
         env_file=ROOT_DIR / ".env",

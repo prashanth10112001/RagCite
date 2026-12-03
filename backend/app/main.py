@@ -9,17 +9,29 @@ from app.db.session import engine, AsyncSessionLocal
 from app.api import auth, workspaces, documents, search
 
 from app.services.embeddings import initialize_embedding_model
+from app.services.llm.manager import create_llm_manager
 
 import logging
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    llm_manager = None
+
     try:
         await initialize_embedding_model()
+
+        llm_manager = create_llm_manager()
+        app.state.llm_manager = llm_manager
+
         yield
+
     finally:
-        await engine.dispose()
+        try:
+            if llm_manager is not None:
+                await llm_manager.close()
+        finally:
+            await engine.dispose()
 
 
 logging.basicConfig(
