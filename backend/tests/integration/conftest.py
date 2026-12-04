@@ -39,6 +39,8 @@ def client(monkeypatch):
     from app import main
     from app.core.config import settings
     from app.db.session import engine
+    from app.services import ingestion, retrieval
+    from tests.fixtures import deterministic_embedding
 
     if make_url(settings.database_url) != url or engine.url != url:
         pytest.fail("Application database was initialized with an unexpected URL")
@@ -49,6 +51,12 @@ def client(monkeypatch):
 
     async def fake_initialize_embedding_model():
         pass
+
+    async def fake_embed_documents(texts):
+        return [deterministic_embedding(text) for text in texts]
+
+    async def fake_embed_query(question):
+        return deterministic_embedding(question)
 
     monkeypatch.setattr(
         settings,
@@ -76,14 +84,48 @@ def client(monkeypatch):
         False,
     )
 
-    with TestClient(
-        main.app,
-        backend="asyncio",
-        backend_options={
-            "loop_factory": asyncio.SelectorEventLoop,
-        },
-    ) as test_client:
-        yield test_client
+    monkeypatch.setattr(
+        ingestion,
+        "embed_documents",
+        fake_embed_documents,
+    )
+
+    monkeypatch.setattr(
+        retrieval,
+        "embed_query",
+        fake_embed_query,
+    )
+
+    from sqlalchemy import create_engine, delete
+
+    from app.models import User
+
+    def cleanup_test_data():
+        cleanup_engine = create_engine(
+            database_url,
+            hide_parameters=True,
+        )
+
+        try:
+            with cleanup_engine.begin() as connection:
+                connection.execute(delete(User))
+        finally:
+            cleanup_engine.dispose()
+
+    cleanup_test_data()
+
+    try:
+        with TestClient(
+            main.app,
+            backend="asyncio",
+            backend_options={
+                "loop_factory": asyncio.SelectorEventLoop,
+            },
+        ) as test_client:
+            yield test_client
+
+    finally:
+        cleanup_test_data()
 
 
 @pytest.fixture
@@ -146,3 +188,67 @@ def create_workspace(client):
         return response.json()
 
     return factory
+
+
+@pytest.fixture
+def upload_document(client):
+    def factory(
+        user,
+        workspace,
+        filename="sample.txt",
+        content=b"PostgreSQL is a relational database.",
+        expect_ready=True,
+    ):
+        response = client.post(
+            f"/api/workspaces/{workspace['id']}/documents",
+            headers=user["headers"],
+            files={
+                "file": (
+                    filename,
+                    content,
+                    "application/octet-stream",
+                ),
+            },
+        )
+
+        assert response.status_code == 202, response.text
+
+        upload = response.json()
+
+        if expect_ready:
+            status_response = client.get(
+                f"/api/documents/{upload['document_id']}/status",
+                headers=user["headers"],
+            )
+
+            assert status_response.status_code == 200
+
+            document = status_response.json()
+
+            assert document["status"] == "ready", document
+
+            assert document["chunk_count"] > 0
+
+        return upload
+
+    return factory
+
+
+@pytest.fixture
+def database_session(client):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.core.config import settings
+
+    sync_engine = create_engine(
+        settings.database_url,
+        hide_parameters=True,
+    )
+
+    try:
+        with Session(sync_engine) as session:
+            yield session
+
+    finally:
+        sync_engine.dispose()
