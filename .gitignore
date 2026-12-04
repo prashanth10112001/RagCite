@@ -56,3 +56,6 @@ coverage/
 playwright-report/
 test-results/
 playwright/.cache/
+
+# Temporary source bundles
+phase10_batch*_sources.txt
