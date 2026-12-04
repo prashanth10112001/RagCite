@@ -38,3 +38,12 @@ next-env.d.ts
 coverage/
 playwright-report/
 test-results/
+
+# Test coverage artifacts
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Temporary source bundles
+phase10_batch2_sources.txt

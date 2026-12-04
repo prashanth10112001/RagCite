@@ -50,4 +50,4 @@
 - Token accounting covers reported answer-generation usage.
 - Follow-up setup requests are excluded from final-question latency.
 - Latency reflects this corpus, hardware and provider configuration.
-- Manual review metrics remain unavailable until scored.
+- Qualitative review scores are assistant-assisted and have not undergone independent human validation.

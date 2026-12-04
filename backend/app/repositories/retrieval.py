@@ -1,12 +1,10 @@
 import re
-
-from app.core.config import settings
-
 from uuid import UUID
 
 from sqlalchemy import func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.models import Chunk, Document
 from app.models.enums import DocumentStatus
 from app.schemas.retrieval import SearchResult

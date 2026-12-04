@@ -85,7 +85,8 @@ async def mark_ingestion_failed(
 
             await session.execute(stmt)
 
-    except Exception as exc:
+    # Best-effort failure persistence must not mask the original error.
+    except Exception as exc:  # noqa: BLE001
         logger.error(
             "ingestion_failure_persistence_failed document_id=%s error_type=%s",
             document_id,
@@ -166,7 +167,8 @@ async def ingest_document(
 
         raise
 
-    except Exception as exc:
+    # Handle unexpected ingestion failures and persist the failed state.
+    except Exception as exc:  # noqa: BLE001
         logger.error(
             "ingestion_failed document_id=%s error_type=%s",
             document_id,

@@ -233,7 +233,8 @@ async def rewrite_query(
         if rewritten:
             return rewritten[: settings.max_query_length]
 
-    except Exception as exc:
+    # Query rewriting is optional; failures fall back to the original query.
+    except Exception as exc:  # noqa: BLE001
         logger.warning(
             "query_rewrite_failed error_type=%s",
             type(exc).__name__,
@@ -299,7 +300,8 @@ async def persist_failed_answer(
                 prepared.conversation_id,
             )
 
-    except Exception as exc:
+    # Best-effort persistence must not mask the original generation failure.
+    except Exception as exc:  # noqa: BLE001
         logger.error(
             "message_failure_persistence_failed message_id=%s error_type=%s",
             prepared.assistant_message_id,
@@ -615,7 +617,8 @@ async def stream_chat(
                 )
 
         raise
-    except Exception as exc:
+    # Convert unexpected generation failures into controlled SSE errors.
+    except Exception as exc:  # noqa: BLE001
         metrics["total_ms"] = elapsed_ms(started)
 
         if generation_started is not None:
