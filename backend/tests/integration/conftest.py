@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 from uuid import uuid4
 
@@ -40,14 +41,22 @@ def client(monkeypatch):
     from app.core.config import settings
     from app.db.session import engine
     from app.services import ingestion, retrieval
+    from app.services.llm.manager import LLMManager
+    from tests.fake_llm import ScriptedProvider
     from tests.fixtures import deterministic_embedding
 
     if make_url(settings.database_url) != url or engine.url != url:
         pytest.fail("Application database was initialized with an unexpected URL")
 
-    class FakeLLMManager:
-        async def close(self):
-            pass
+    primary_provider = ScriptedProvider("gemini")
+    fallback_provider = ScriptedProvider("groq")
+
+    llm_manager = LLMManager(
+        [
+            primary_provider,
+            fallback_provider,
+        ]
+    )
 
     async def fake_initialize_embedding_model():
         pass
@@ -73,7 +82,7 @@ def client(monkeypatch):
     monkeypatch.setattr(
         main,
         "create_llm_manager",
-        lambda: FakeLLMManager(),
+        lambda: llm_manager,
     )
 
     # Disable rate limiting for general integration
@@ -94,6 +103,48 @@ def client(monkeypatch):
         retrieval,
         "embed_query",
         fake_embed_query,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "llm_primary_provider",
+        "gemini",
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "llm_fallback_provider",
+        "groq",
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "llm_fallback_enabled",
+        True,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "llm_max_retries",
+        0,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "rag_query_rewrite_enabled",
+        True,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "rag_min_similarity",
+        0.50,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "prompt_injection_detection_enabled",
+        True,
     )
 
     from sqlalchemy import create_engine, delete
@@ -252,3 +303,117 @@ def database_session(client):
 
     finally:
         sync_engine.dispose()
+
+
+@pytest.fixture
+def llm_providers(client):
+    manager = client.app.state.llm_manager
+
+    primary, fallback = manager.providers
+
+    yield primary, fallback
+
+    assert not primary.scripts, "Unused primary provider scripts"
+
+    assert not fallback.scripts, "Unused fallback provider scripts"
+
+
+@pytest.fixture
+def chat_corpus(
+    create_user,
+    create_workspace,
+    upload_document,
+):
+    user = create_user()
+
+    workspace = create_workspace(
+        user,
+        "RAG integration workspace",
+    )
+
+    document = upload_document(
+        user,
+        workspace,
+        filename="postgresql.txt",
+        content=(
+            b"PostgreSQL is a relational database. It supports SQL and transactions."
+        ),
+    )
+
+    return {
+        "user": user,
+        "workspace": workspace,
+        "document": document,
+    }
+
+
+@pytest.fixture
+def send_chat(client):
+    def factory(
+        corpus,
+        question="What is PostgreSQL?",
+        conversation_id=None,
+    ):
+        response = client.post(
+            f"/api/workspaces/{corpus['workspace']['id']}/chat",
+            headers=corpus["user"]["headers"],
+            json={
+                "question": question,
+                "conversation_id": conversation_id,
+            },
+        )
+
+        assert response.status_code == 200, response.text
+
+        assert "text/event-stream" in (response.headers["content-type"])
+
+        events = []
+        data_lines = []
+
+        for line in response.text.splitlines():
+            if line.startswith("data:"):
+                data_lines.append(line[5:].lstrip(" "))
+
+            elif not line and data_lines:
+                events.append(json.loads("\n".join(data_lines)))
+
+                data_lines.clear()
+
+        assert not data_lines, "Incomplete SSE event"
+
+        assert events
+        assert events[0]["type"] == "meta"
+
+        terminal_events = [
+            event for event in events if event["type"] in {"done", "error"}
+        ]
+
+        assert len(terminal_events) == 1
+        assert events[-1] == terminal_events[0]
+
+        answer = ""
+        sources = []
+
+        for event in events:
+            if event["type"] == "token":
+                answer += event["text"]
+
+            elif event["type"] == "replace":
+                answer = event["text"]
+
+            elif event["type"] == "sources":
+                sources = event["sources"]
+
+        return {
+            "response": response,
+            "events": events,
+            "types": [event["type"] for event in events],
+            "meta": events[0],
+            "terminal": events[-1],
+            "answer": answer,
+            "sources": sources,
+            "conversation_id": (events[0]["conversation_id"]),
+            "assistant_message_id": (events[0]["assistant_message_id"]),
+        }
+
+    return factory
