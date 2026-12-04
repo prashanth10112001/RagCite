@@ -28,3 +28,13 @@ uploads/
 Thumbs.db
 
 backend/.model_cache/
+
+# Next.js generated files
+*.tsbuildinfo
+next-env.d.ts
+.vercel/
+
+# Frontend test output
+coverage/
+playwright-report/
+test-results/
