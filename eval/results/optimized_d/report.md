@@ -37,9 +37,9 @@
 
 | Metric | Reviewed | Mean score |
 |---|---:|---:|
-| correctness_score | 0 | N/A |
-| faithfulness_score | 0 | N/A |
-| citation_relevance_score | 0 | N/A |
+| correctness_score | 49 | 0.8367 |
+| faithfulness_score | 35 | 0.9429 |
+| citation_relevance_score | 35 | 0.9429 |
 
 ## Limitations
 

@@ -152,3 +152,25 @@ python -m eval.scripts.evaluate_rag \
 ## Future work
 
 Future improvements include heading-aware chunking, adjacent chunk expansion, PDF boilerplate removal, reranking, DOCX table extraction, adaptive context construction, and independent held-out evaluation.
+
+
+## Qualitative answer-quality assessment
+
+| Metric | Reviewed | Score |
+|---|---:|---:|
+| Correctness | 49 | 83.67% |
+| Faithfulness | 35 | 94.29% |
+| Citation relevance | 35 | 94.29% |
+
+Scores were assigned through assistant-assisted
+qualitative review using a 0, 0.5, and 1 scoring rubric.
+
+Execution failures are excluded from the completed-answer
+correctness metric. Including the failed request as zero
+produces an attempted-question correctness score of 82%.
+
+Refusals are excluded from faithfulness and citation
+relevance assessment.
+
+These results have not undergone independent human
+validation.

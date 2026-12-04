@@ -61,16 +61,16 @@
   },
   "manual_review": {
     "correctness_score": {
-      "reviewed": 0,
-      "mean": null
+      "reviewed": 49,
+      "mean": 0.8367
     },
     "faithfulness_score": {
-      "reviewed": 0,
-      "mean": null
+      "reviewed": 35,
+      "mean": 0.9429
     },
     "citation_relevance_score": {
-      "reviewed": 0,
-      "mean": null
+      "reviewed": 35,
+      "mean": 0.9429
     }
   }
 }
