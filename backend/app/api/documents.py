@@ -1,17 +1,17 @@
 from typing import Annotated
 
+from anyio import CancelScope
 from fastapi import (
     APIRouter,
     BackgroundTasks,
+    Depends,
     File,
     HTTPException,
+    Request,
     Response,
     UploadFile,
     status,
-    Depends,
-    Request,
 )
-from anyio import CancelScope
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import DBSession, OwnedDocument, OwnedWorkspace, limit_upload
@@ -22,7 +22,7 @@ from app.schemas.document import (
     DocumentUploadResponse,
 )
 from app.services.file_validation import validate_upload
-from app.services.ingestion import ingest_document, ingest_with_capacity
+from app.services.ingestion import ingest_with_capacity
 
 router = APIRouter(tags=["Documents"])
 

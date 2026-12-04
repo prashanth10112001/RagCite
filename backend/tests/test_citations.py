@@ -118,3 +118,112 @@ def test_empty_answer():
 
     assert result.refused
     assert result.answer == REFUSAL_MESSAGE
+
+
+def test_grouped_citations():
+
+    result = validate_citations(
+        "Answer [1, 2].",
+        [
+            make_source(1),
+            make_source(2),
+        ],
+    )
+
+    assert result.citation_valid
+    assert not result.refused
+    assert result.valid_citations == {1, 2}
+    assert result.answer == "Answer [1][2]."
+    assert len(result.sources) == 2
+
+
+def test_grouped_invalid_citation():
+
+    result = validate_citations(
+        "Answer [1, 99].",
+        [make_source(1)],
+    )
+
+    assert not result.citation_valid
+    assert not result.refused
+    assert result.invalid_citations == {99}
+    assert result.answer == "Answer [1]."
+
+
+def test_citation_range():
+
+    result = validate_citations(
+        "Answer [1-3].",
+        [
+            make_source(1),
+            make_source(2),
+            make_source(3),
+        ],
+    )
+
+    assert result.citation_valid
+    assert result.valid_citations == {1, 2, 3}
+    assert result.answer == "Answer [1][2][3]."
+
+
+def test_range_with_missing_source():
+
+    result = validate_citations(
+        "Answer [1-3].",
+        [
+            make_source(1),
+            make_source(3),
+        ],
+    )
+
+    assert not result.citation_valid
+    assert result.invalid_citations == {2}
+    assert result.answer == "Answer [1][3]."
+
+
+def test_excessive_citation_range():
+
+    result = validate_citations(
+        "Answer [1-999999].",
+        [make_source(1)],
+    )
+
+    assert result.refused
+    assert not result.citation_valid
+
+
+def test_reversed_citation_range():
+
+    result = validate_citations(
+        "Answer [3-1].",
+        [make_source(1)],
+    )
+
+    assert result.refused
+    assert not result.citation_valid
+
+
+def test_duplicate_grouped_citations():
+
+    result = validate_citations(
+        "Answer [1, 1, 2].",
+        [
+            make_source(1),
+            make_source(2),
+        ],
+    )
+
+    assert result.citation_valid
+    assert result.answer == "Answer [1][2]."
+
+
+def test_malformed_group_with_valid_citation():
+
+    result = validate_citations(
+        "Answer [1]. Another claim [2,].",
+        [make_source(1)],
+    )
+
+    assert not result.citation_valid
+    assert not result.refused
+    assert "[2,]" not in result.answer

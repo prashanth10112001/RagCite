@@ -1,6 +1,5 @@
 import re
 
-
 INJECTION_PATTERNS = {
     "ignore_instructions": re.compile(
         r"\bignore\b.{0,60}\b"

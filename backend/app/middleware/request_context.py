@@ -7,7 +7,6 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.logging import request_id_context
 
-
 logger = logging.getLogger(__name__)
 
 

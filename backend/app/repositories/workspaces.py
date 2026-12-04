@@ -4,12 +4,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
-    Workspace,
-    Document,
     Conversation,
+    Document,
     Message,
+    Workspace,
 )
-
 from app.models.enums import (
     DocumentStatus,
     MessageRole,

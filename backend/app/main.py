@@ -31,7 +31,6 @@ from app.services.embeddings import (
 from app.services.llm.manager import create_llm_manager
 from app.services.recovery import recover_interrupted_jobs
 
-
 configure_logging()
 
 logger = logging.getLogger(__name__)

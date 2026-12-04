@@ -1,12 +1,13 @@
+import asyncio
 import logging
 from time import perf_counter
 from uuid import UUID
-import asyncio
 
 from anyio import CancelScope
 from sqlalchemy import select, update
 from starlette.concurrency import run_in_threadpool
 
+from app.core.concurrency import ConcurrencyLimiter
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.models import Document
@@ -15,7 +16,6 @@ from app.repositories import chunks
 from app.services.chunking import create_chunks
 from app.services.embeddings import embed_documents
 from app.services.loaders.factory import get_loader
-from app.core.concurrency import ConcurrencyLimiter
 
 logger = logging.getLogger(__name__)
 

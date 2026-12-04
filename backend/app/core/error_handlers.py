@@ -6,7 +6,6 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
-
 logger = logging.getLogger(__name__)
 
 

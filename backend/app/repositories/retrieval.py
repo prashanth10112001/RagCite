@@ -1,3 +1,7 @@
+import re
+
+from app.core.config import settings
+
 from uuid import UUID
 
 from sqlalchemy import func, literal_column, select
@@ -69,7 +73,63 @@ async def semantic_search(
     return results
 
 
-async def keyword_search(
+QUERY_FILLER_WORDS = frozenset(
+    {
+        "what",
+        "which",
+        "who",
+        "where",
+        "when",
+        "why",
+        "how",
+        "does",
+        "do",
+        "did",
+        "is",
+        "are",
+        "was",
+        "were",
+        "the",
+        "a",
+        "an",
+        "of",
+        "for",
+        "to",
+        "in",
+        "on",
+        "and",
+        "or",
+        "with",
+        "it",
+        "its",
+        "according",
+        "uploaded",
+        "document",
+        "documents",
+        "please",
+        "explain",
+        "describe",
+        "tell",
+        "me",
+    }
+)
+
+
+def build_relaxed_query(query: str) -> str:
+
+    words = re.findall(
+        r"[^\W_]+",
+        query.casefold(),
+    )
+
+    terms = [word for word in words if word not in QUERY_FILLER_WORDS]
+
+    unique_terms = list(dict.fromkeys(terms))[:20]
+
+    return " OR ".join(unique_terms)
+
+
+async def execute_keyword_search(
     session: AsyncSession,
     workspace_id: UUID,
     query: str,
@@ -84,6 +144,7 @@ async def keyword_search(
     rank_score = func.ts_rank_cd(
         Chunk.search_vector,
         ts_query,
+        settings.keyword_rank_normalization,
     )
 
     stmt = (
@@ -107,7 +168,10 @@ async def keyword_search(
 
     results = []
 
-    for rank, row in enumerate(rows, start=1):
+    for rank, row in enumerate(
+        rows,
+        start=1,
+    ):
         score = float(row["rank_score"])
 
         results.append(
@@ -125,3 +189,64 @@ async def keyword_search(
         )
 
     return results
+
+
+async def keyword_search(
+    session: AsyncSession,
+    workspace_id: UUID,
+    query: str,
+    limit: int,
+) -> list[SearchResult]:
+
+    strict_results = await execute_keyword_search(
+        session=session,
+        workspace_id=workspace_id,
+        query=query,
+        limit=limit,
+    )
+
+    if not settings.keyword_relaxed_search_enabled or len(strict_results) >= limit:
+        return strict_results
+
+    relaxed_query = build_relaxed_query(query)
+
+    if not relaxed_query:
+        return strict_results
+
+    # Preserve explicit phrase, exclusion and Boolean
+    # search intent rather than broadening those queries.
+    if (
+        '"' in query
+        or re.search(r"(^|\s)-\S", query)
+        or re.search(r"\bOR\b", query, re.IGNORECASE)
+    ):
+        return strict_results
+
+    relaxed_results = await execute_keyword_search(
+        session=session,
+        workspace_id=workspace_id,
+        query=relaxed_query,
+        limit=limit,
+    )
+
+    combined = list(strict_results)
+
+    seen = {result.chunk_id for result in strict_results}
+
+    for result in relaxed_results:
+        if result.chunk_id in seen:
+            continue
+
+        combined.append(result)
+        seen.add(result.chunk_id)
+
+        if len(combined) >= limit:
+            break
+
+    return [
+        result.model_copy(update={"keyword_rank": rank})
+        for rank, result in enumerate(
+            combined[:limit],
+            start=1,
+        )
+    ]

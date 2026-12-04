@@ -1,0 +1,62 @@
+[
+  {
+    "experiment": "baseline",
+    "completed": 35,
+    "hit_at_1": 0.6571,
+    "hit_at_3": 0.7714,
+    "hit_at_5": 0.8286,
+    "mrr_at_5": 0.7176,
+    "coverage_at_5": 0.8143,
+    "p50_ms": 45.97,
+    "p95_ms": 51.34,
+    "empty_keyword_rate": 0.6571428571428571
+  },
+  {
+    "experiment": "keyword_improved",
+    "completed": 35,
+    "hit_at_1": 0.5143,
+    "hit_at_3": 0.6857,
+    "hit_at_5": 0.7143,
+    "mrr_at_5": 0.5833,
+    "coverage_at_5": 0.7,
+    "p50_ms": 52.27,
+    "p95_ms": 65.44,
+    "empty_keyword_rate": 0.0
+  },
+  {
+    "experiment": "semantic_weighted",
+    "completed": 35,
+    "hit_at_1": 0.5143,
+    "hit_at_3": 0.7143,
+    "hit_at_5": 0.7429,
+    "mrr_at_5": 0.6167,
+    "coverage_at_5": 0.7,
+    "p50_ms": 49.3,
+    "p95_ms": 58.99,
+    "empty_keyword_rate": 0.0
+  },
+  {
+    "experiment": "rank_sensitive",
+    "completed": 35,
+    "hit_at_1": 0.6,
+    "hit_at_3": 0.7714,
+    "hit_at_5": 0.8,
+    "mrr_at_5": 0.6833,
+    "coverage_at_5": 0.7714,
+    "p50_ms": 49.69,
+    "p95_ms": 60.15,
+    "empty_keyword_rate": 0.0
+  },
+  {
+    "experiment": "strict_rank_sensitive",
+    "completed": 35,
+    "hit_at_1": 0.6571,
+    "hit_at_3": 0.8,
+    "hit_at_5": 0.8286,
+    "mrr_at_5": 0.7248,
+    "coverage_at_5": 0.8143,
+    "p50_ms": 43.96,
+    "p95_ms": 53.4,
+    "empty_keyword_rate": 0.6571428571428571
+  }
+]

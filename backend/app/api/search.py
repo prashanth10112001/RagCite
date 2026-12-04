@@ -2,15 +2,14 @@ from fastapi import APIRouter, Depends
 
 from app.api.dependencies import (
     DBSession,
-    limit_search,
     OwnedWorkspace,
+    limit_search,
 )
 from app.schemas.retrieval import (
     SearchRequest,
     SearchResponse,
 )
 from app.services.retrieval import retrieve
-
 
 router = APIRouter(tags=["Search"])
 

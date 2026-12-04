@@ -26,7 +26,6 @@ from app.services.rag import (
 )
 from app.utils.sse import with_heartbeat
 
-
 router = APIRouter(tags=["Chat"])
 
 

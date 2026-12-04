@@ -2,10 +2,11 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from time import perf_counter
 from uuid import UUID
 
+from anyio import CancelScope
 from fastapi import HTTPException
 
 from app.core.config import settings
@@ -21,6 +22,7 @@ from app.schemas.chat import (
     Citation,
 )
 from app.services.citations import validate_citations
+from app.services.guardrails import detect_prompt_injection
 from app.services.llm.base import ChatMessage
 from app.services.llm.manager import LLMManager
 from app.services.prompts import (
@@ -30,11 +32,8 @@ from app.services.prompts import (
     build_rewrite_request,
     build_sources,
 )
-from app.services.guardrails import detect_prompt_injection
 from app.services.retrieval import retrieve
 from app.utils.sse import sse_event
-from anyio import CancelScope
-from dataclasses import asdict
 
 logger = logging.getLogger(__name__)
 
@@ -347,6 +346,15 @@ async def stream_chat(
         "source_injection_count": 0,
         "token_usage": None,
         "finish_reason": None,
+        "retrieval_mode": "hybrid",
+        "retrieval_top_k": settings.retrieval_top_k,
+        "rrf_k": settings.rrf_k,
+        "vector_search_weight": settings.vector_search_weight,
+        "keyword_search_weight": settings.keyword_search_weight,
+        "keyword_relaxed_search_enabled": (settings.keyword_relaxed_search_enabled),
+        "keyword_rank_normalization": (settings.keyword_rank_normalization),
+        "min_similarity": settings.rag_min_similarity,
+        "refusal_reason": None,
     }
 
     try:
@@ -433,6 +441,8 @@ async def stream_chat(
         # 5. Refuse without answer generation when
         # retrieved evidence is insufficient.
         if not sufficient_evidence:
+            metrics["refusal_reason"] = "insufficient_retrieved_evidence"
+
             answer_parts.append(REFUSAL_MESSAGE)
 
             sources = []
@@ -472,9 +482,6 @@ async def stream_chat(
 
                     except StopAsyncIteration:
                         break
-
-                    if metrics["ttft_ms"] is None:
-                        metrics["ttft_ms"] = elapsed_ms(started)
 
                     provider = chunk.provider
                     model = chunk.model
@@ -517,6 +524,16 @@ async def stream_chat(
         metrics["invalid_citations"] = sorted(validation.invalid_citations)
 
         metrics["refused"] = validation.refused
+
+        if validation.refused and metrics["refusal_reason"] is None:
+            if raw_answer.strip() == REFUSAL_MESSAGE:
+                metrics["refusal_reason"] = "model_refusal"
+
+            elif not validation.valid_citations:
+                metrics["refusal_reason"] = "missing_valid_citations"
+
+            else:
+                metrics["refusal_reason"] = "citation_validation"
 
         metrics["total_ms"] = elapsed_ms(started)
 
@@ -601,15 +618,6 @@ async def stream_chat(
     except Exception as exc:
         metrics["total_ms"] = elapsed_ms(started)
 
-        if not finalized:
-            await persist_failed_answer(
-                prepared=prepared,
-                provider=provider,
-                model=model,
-                fallback_used=fallback_used,
-                metrics=metrics,
-            )
-
         if generation_started is not None:
             metrics["generation_ms"] = elapsed_ms(generation_started)
 
@@ -622,17 +630,18 @@ async def stream_chat(
             type(exc).__name__,
         )
 
-        await persist_failed_answer(
-            prepared=prepared,
-            provider=provider,
-            model=model,
-            fallback_used=fallback_used,
-            metrics=metrics,
-        )
+        if not finalized:
+            await persist_failed_answer(
+                prepared=prepared,
+                provider=provider,
+                model=model,
+                fallback_used=fallback_used,
+                metrics=metrics,
+            )
 
         yield sse_event(
             "error",
             conversation_id=str(prepared.conversation_id),
             message_id=str(prepared.assistant_message_id),
-            message=("Unable to complete the answer. Please try again."),
+            message="Unable to complete the answer. Please try again.",
         )

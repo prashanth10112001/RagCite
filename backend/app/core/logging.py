@@ -2,10 +2,9 @@ import json
 import logging
 import sys
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.core.config import settings
-
 
 request_id_context: ContextVar[str] = ContextVar(
     "request_id",
@@ -29,7 +28,7 @@ class JsonFormatter(logging.Formatter):
         payload = {
             "timestamp": datetime.fromtimestamp(
                 record.created,
-                tz=timezone.utc,
+                tz=UTC,
             ).isoformat(),
             "level": record.levelname,
             "logger": record.name,

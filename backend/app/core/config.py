@@ -2,8 +2,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
 
@@ -41,12 +41,14 @@ class Settings(BaseSettings):
 
     vector_search_top_k: int = 20
     keyword_search_top_k: int = 20
-    retrieval_top_k: int = 5
+    retrieval_top_k: int = 8
+    keyword_relaxed_search_enabled: bool = False
+    keyword_rank_normalization: int = 0
 
-    rrf_k: int = 60
+    rrf_k: int = 10
 
     vector_search_weight: float = 1.0
-    keyword_search_weight: float = 1.0
+    keyword_search_weight: float = 0.3
 
     max_query_length: int = 2000
 
@@ -213,6 +215,9 @@ class Settings(BaseSettings):
 
             if "*" in self.cors_allowed_origins:
                 raise ValueError("Wildcard CORS is not allowed in production")
+
+        if self.keyword_rank_normalization not in {0, 1, 2, 4, 8, 16, 32}:
+            raise ValueError("Unsupported keyword rank normalization")
 
         return self
 

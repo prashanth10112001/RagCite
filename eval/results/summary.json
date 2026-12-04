@@ -1,0 +1,76 @@
+{
+  "retrieval": {
+    "semantic": {
+      "attempted": 35,
+      "successful": 35,
+      "failed": 0,
+      "hit_rate_at_1": 0.6571,
+      "hit_rate_at_3": 0.8,
+      "hit_rate_at_5": 0.8286,
+      "mrr_at_5": 0.7295,
+      "evidence_coverage_at_5": 0.8143,
+      "p50_ms": 40.87,
+      "p95_ms": 45.97
+    },
+    "keyword": {
+      "attempted": 35,
+      "successful": 35,
+      "failed": 0,
+      "hit_rate_at_1": 0.1429,
+      "hit_rate_at_3": 0.2857,
+      "hit_rate_at_5": 0.2857,
+      "mrr_at_5": 0.2048,
+      "evidence_coverage_at_5": 0.2857,
+      "p50_ms": 7.76,
+      "p95_ms": 9.9
+    },
+    "hybrid": {
+      "attempted": 35,
+      "successful": 35,
+      "failed": 0,
+      "hit_rate_at_1": 0.6571,
+      "hit_rate_at_3": 0.8,
+      "hit_rate_at_5": 0.8286,
+      "mrr_at_5": 0.7248,
+      "evidence_coverage_at_5": 0.8143,
+      "p50_ms": 43.96,
+      "p95_ms": 53.4
+    }
+  },
+  "rag": {
+    "attempted": 50,
+    "completed": 49,
+    "failed": 1,
+    "completion_rate": 0.98,
+    "answerable_count": 39,
+    "unanswerable_count": 5,
+    "false_refusal_rate": 0.1282,
+    "unanswerable_refusal_rate": 1,
+    "refusal_decision_accuracy": 0.8864,
+    "citation_resolution_rate": 1,
+    "raw_citation_validity_rate": 1,
+    "fallback_rate": 0,
+    "p50_latency_ms": 2035.07,
+    "p95_latency_ms": 7381.54,
+    "p50_ttft_ms": 1806.49,
+    "p95_ttft_ms": 7253.15,
+    "mean_reported_tokens": 1516.0408,
+    "token_usage_samples": 49,
+    "http_429_count": 0,
+    "http_503_count": 0
+  },
+  "manual_review": {
+    "correctness_score": {
+      "reviewed": 0,
+      "mean": null
+    },
+    "faithfulness_score": {
+      "reviewed": 0,
+      "mean": null
+    },
+    "citation_relevance_score": {
+      "reviewed": 0,
+      "mean": null
+    }
+  }
+}

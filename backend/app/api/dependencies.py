@@ -6,13 +6,13 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.rate_limit import RateLimitExceeded
 from app.core.security import decode_access_token
 from app.db.session import AsyncSessionLocal, get_db
 from app.models import Conversation, Document, User, Workspace
 from app.repositories import conversations, documents, users, workspaces
 from app.services.llm.manager import LLMManager
-from app.core.config import settings
-from app.core.rate_limit import RateLimitExceeded
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 

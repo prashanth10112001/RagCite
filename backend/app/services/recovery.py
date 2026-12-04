@@ -10,7 +10,6 @@ from app.models.enums import (
     MessageStatus,
 )
 
-
 logger = logging.getLogger(__name__)
 
 

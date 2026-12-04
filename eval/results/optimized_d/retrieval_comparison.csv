@@ -1,0 +1,4 @@
+mode,attempted,successful,failed,hit_rate_at_1,hit_rate_at_3,hit_rate_at_5,mrr_at_5,evidence_coverage_at_5,p50_ms,p95_ms
+semantic,35,35,0,0.6571,0.8,0.8286,0.7295,0.8143,40.87,45.97
+keyword,35,35,0,0.1429,0.2857,0.2857,0.2048,0.2857,7.76,9.9
+hybrid,35,35,0,0.6571,0.8,0.8286,0.7248,0.8143,43.96,53.4

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Response, status, HTTPException
+from fastapi import APIRouter, HTTPException, Response, status
 
 from app.api.dependencies import (
     CurrentUser,
