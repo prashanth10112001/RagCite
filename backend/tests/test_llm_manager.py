@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 
+from app.core.config import settings
 from app.services.llm.base import (
     ChatMessage,
     GenerationRequest,
@@ -15,6 +16,7 @@ from app.services.llm.exceptions import (
     LLMUnavailableError,
 )
 from app.services.llm.manager import LLMManager
+from tests.fake_llm import ScriptedProvider
 
 
 class FakeProvider(LLMProvider):
@@ -262,3 +264,191 @@ def test_latest_usage_snapshot():
     chunks = asyncio.run(collect())
 
     assert chunks[-1].usage.total_tokens == 120
+
+
+def test_retry_after_transient_provider_error(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        settings,
+        "llm_max_retries",
+        1,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "llm_retry_delay_seconds",
+        0,
+    )
+
+    provider = ScriptedProvider("gemini")
+
+    provider.enqueue(
+        LLMError(
+            provider="gemini",
+            message="Temporary server error",
+            status_code=503,
+            retryable=True,
+        )
+    )
+
+    provider.enqueue("Recovered response")
+
+    manager = LLMManager([provider])
+
+    result = asyncio.run(manager.generate(make_request()))
+
+    assert result == "Recovered response"
+    assert provider.calls == 2
+
+
+def test_empty_provider_response(monkeypatch):
+    monkeypatch.setattr(
+        settings,
+        "llm_max_retries",
+        0,
+    )
+
+    provider = FakeProvider(
+        "gemini",
+        [],
+    )
+
+    manager = LLMManager([provider])
+
+    with pytest.raises(LLMUnavailableError):
+        asyncio.run(manager.generate(make_request()))
+
+
+def test_empty_primary_uses_fallback(monkeypatch):
+    monkeypatch.setattr(
+        settings,
+        "llm_max_retries",
+        0,
+    )
+
+    primary = FakeProvider(
+        "gemini",
+        [],
+    )
+
+    fallback = FakeProvider(
+        "groq",
+        ["Fallback answer"],
+    )
+
+    manager = LLMManager([primary, fallback])
+
+    result = asyncio.run(manager.generate(make_request()))
+
+    assert result == "Fallback answer"
+    assert primary.calls == 1
+    assert fallback.calls == 1
+
+
+def test_manager_closes_all_providers():
+    primary = ScriptedProvider("gemini")
+    fallback = ScriptedProvider("groq")
+
+    manager = LLMManager([primary, fallback])
+
+    asyncio.run(manager.close())
+
+    assert primary.closed
+    assert fallback.closed
+
+
+def test_first_token_timeout_uses_fallback(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        settings,
+        "llm_first_token_timeout_seconds",
+        0.05,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "llm_max_retries",
+        0,
+    )
+
+    class SlowProvider(FakeProvider):
+        async def stream(self, request):
+            self.calls += 1
+
+            await asyncio.sleep(10)
+
+            yield "Unexpected late answer"
+
+    primary = SlowProvider(
+        "gemini",
+        [],
+    )
+
+    fallback = FakeProvider(
+        "groq",
+        ["Fallback after timeout"],
+    )
+
+    manager = LLMManager([primary, fallback])
+
+    async def run():
+        return await asyncio.wait_for(
+            manager.generate(make_request()),
+            timeout=3,
+        )
+
+    result = asyncio.run(run())
+
+    assert result == "Fallback after timeout"
+    assert fallback.calls == 1
+
+
+def test_idle_timeout_after_partial_output(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        settings,
+        "llm_stream_idle_timeout_seconds",
+        0.05,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "llm_max_retries",
+        0,
+    )
+
+    class InterruptedProvider(FakeProvider):
+        async def stream(self, request):
+            self.calls += 1
+
+            yield "Partial answer"
+
+            await asyncio.sleep(10)
+
+            yield "Unexpected late token"
+
+    primary = InterruptedProvider(
+        "gemini",
+        [],
+    )
+
+    fallback = FakeProvider(
+        "groq",
+        ["Unexpected fallback"],
+    )
+
+    manager = LLMManager([primary, fallback])
+
+    async def run():
+        return await asyncio.wait_for(
+            manager.generate(make_request()),
+            timeout=3,
+        )
+
+    with pytest.raises(LLMStreamInterruptedError):
+        asyncio.run(run())
+
+    assert fallback.calls == 0
