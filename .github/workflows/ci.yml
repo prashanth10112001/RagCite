@@ -1,0 +1,245 @@
+name: RagCite CI
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ragcite-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      APP_ENV: testing
+      DEBUG: "false"
+      DATABASE_URL: "postgresql+psycopg://ragcite_test:ragcite_test_password@127.0.0.1:5433/ragcite_test?connect_timeout=5&gssencmode=disable"
+      JWT_SECRET: "ragcite-ci-test-secret-not-for-production"
+      GEMINI_API_KEY: ""
+      GROQ_API_KEY: ""
+      RECOVER_INTERRUPTED_JOBS_ON_STARTUP: "false"
+      LOG_LEVEL: WARNING
+      LOG_JSON: "false"
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14.10"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+
+      - name: Run Ruff
+        run: ruff check app tests scripts
+
+      - name: Run unit tests
+        run: |
+          python -m pytest \
+            --cov=app \
+            --cov-report=term \
+            --junitxml=unit-results.xml \
+            -q
+
+      - name: Start isolated PostgreSQL
+        working-directory: .
+        run: |
+          docker compose \
+            -p ragcite-testing \
+            -f docker-compose.test.yml \
+            up -d --wait --wait-timeout 120
+
+      - name: Run PostgreSQL integration tests
+        run: |
+          python scripts/run_integration_tests.py \
+            --cov=app \
+            --cov-append \
+            --cov-report=term-missing \
+            --cov-report=html \
+            --cov-report=xml \
+            --cov-fail-under=90 \
+            --junitxml=integration-results.xml \
+            -q
+
+      - name: Verify test database cleanup
+        working-directory: .
+        run: |
+          count=$(docker compose \
+            -p ragcite-testing \
+            -f docker-compose.test.yml \
+            exec -T db-test \
+            psql -U ragcite_test -d ragcite_test -Atc \
+            "SELECT
+              (SELECT COUNT(*) FROM users) +
+              (SELECT COUNT(*) FROM workspaces) +
+              (SELECT COUNT(*) FROM documents) +
+              (SELECT COUNT(*) FROM chunks) +
+              (SELECT COUNT(*) FROM conversations) +
+              (SELECT COUNT(*) FROM messages);")
+
+          test "$count" = "0"
+
+      - name: Upload backend test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: |
+            backend/unit-results.xml
+            backend/integration-results.xml
+            backend/coverage.xml
+            backend/htmlcov/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Stop isolated PostgreSQL
+        if: always()
+        working-directory: .
+        run: |
+          docker compose \
+            -p ragcite-testing \
+            -f docker-compose.test.yml \
+            down
+
+
+  frontend:
+    name: Frontend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "26.13.1"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Next.js types
+        run: npx next typegen
+
+      - name: Check TypeScript
+        run: npm run typecheck
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run Vitest and coverage
+        run: npm run test:coverage
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser tests
+        run: npm run test:e2e
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Upload frontend test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-test-reports
+          path: |
+            frontend/coverage/
+            frontend/playwright-report/
+            frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    needs:
+      - backend
+      - frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build backend image
+        run: |
+          docker build \
+            -t ragcite-backend:ci \
+            ./backend
+
+      - name: Verify backend dependencies
+        run: |
+          docker run --rm \
+            ragcite-backend:ci \
+            python -m pip check
+
+      - name: Verify backend native imports
+        run: |
+          docker run --rm \
+            ragcite-backend:ci \
+            python -c "import fastembed, onnxruntime, pymupdf, psycopg; print('Native imports passed')"
+
+      - name: Build frontend image
+        run: |
+          docker build \
+            -t ragcite-frontend:ci \
+            ./frontend
+
+      - name: Verify standalone frontend
+        run: |
+          docker run --rm \
+            ragcite-frontend:ci \
+            node -e "if (!require('node:fs').existsSync('/app/server.js')) process.exit(1)"
+
+      - name: Verify image sizes
+        run: |
+          docker image ls ragcite-backend
+          docker image ls ragcite-frontend

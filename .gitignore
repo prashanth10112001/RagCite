@@ -59,3 +59,12 @@ playwright/.cache/
 
 # Temporary source bundles
 phase10_batch*_sources.txt
+
+phase11_sources.txt
+
+# Container environment
+.env.container
+!.env.container.example
+
+# Temporary infrastructure source bundle
+phase11_sources.txt

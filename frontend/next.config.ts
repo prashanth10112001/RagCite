@@ -1,9 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  output: "standalone",
+
   cacheComponents: false,
   partialPrefetching: false,
+
   turbopack: {
     rules: {
       "*.css": {

@@ -62,6 +62,8 @@ def main():
             "-m",
             "pytest",
             "tests/integration",
+            "-m",
+            "integration",
             *sys.argv[1:],
         ],
         environment,
