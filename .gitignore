@@ -52,6 +52,7 @@ phase10_batch4_sources.txt
 phase10_batch5_sources.txt
 
 # Frontend testing artifacts
+coverage/
 playwright-report/
 test-results/
-coverage/
+playwright/.cache/
